@@ -1,7 +1,6 @@
 telethon
 click>=6.0
-cipheron; sys_platform == "linux" or sys_platform == "android"
-cryptg; sys_platform == "win32"
+cryptg
 hachoir
 scandir; python_version<'3.6'
 prompt_toolkit
