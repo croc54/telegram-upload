@@ -1,3 +1,4 @@
+
 import unittest
 from unittest.mock import patch
 
@@ -25,10 +26,17 @@ class TestGetVideoSize(unittest.TestCase):
 
 
 class TestGetVideoThumb(unittest.TestCase):
+    @patch('telegram_upload.video.os.path.getsize', return_value=100 * 1024)
+    @patch('telegram_upload.video.os.path.isfile', return_value=True)
     @patch('telegram_upload.video.video_metadata')
     @patch('telegram_upload.video.get_video_size', return_value=[1920, 1080])
     @patch('telegram_upload.video.call_ffmpeg')
-    def test_video_thumb(self, m1, m2, m3):
+    def test_video_thumb(self, m1, m2, m3, m4, m5):
+        m3.return_value.has.return_value = True
+        m3.return_value.get.return_value.seconds = 120
+        m1.return_value.communicate.return_value = (b'', b'')
+        m1.return_value.returncode = 0
+
         get_video_thumb('foo')
 
     @patch('telegram_upload.video.video_metadata')

@@ -1,5 +1,10 @@
+
+import asyncio
+import html
 import time
 from typing import Optional
+
+from telethon.errors import FloodWaitError, MessageNotModifiedError
 
 
 class TelegramProgressReporter:
@@ -26,58 +31,115 @@ class TelegramProgressReporter:
         self.last_update_at: Optional[float] = None
         self.last_current = 0
 
+        self._last_text: Optional[str] = None
+        self._next_update_at = 0.0
+        self._lock = asyncio.Lock()
+
     async def start(self):
         """Send the initial progress message."""
-        self.started_at = time.monotonic()
-        self.last_update_at = self.started_at
-        self.last_current = 0
+        async with self._lock:
+            if self.message is not None:
+                return self.message
 
-        self.message = await self.client.send_message(
-            self.entity,
-            self._format(0, now=self.started_at),
-            parse_mode='html',
-        )
-        return self.message
+            self.started_at = time.monotonic()
+            self.last_update_at = self.started_at
+            self.last_current = 0
+
+            text = self._format(0, now=self.started_at)
+
+            self.message = await self.client.send_message(
+                self.entity,
+                text,
+                parse_mode="html",
+            )
+
+            self._last_text = text
+            self._next_update_at = (
+                self.started_at + self.update_interval
+            )
+
+            return self.message
 
     async def update(self, current: int, total: int):
-        """Update the progress message when the throttle allows it."""
-        if self.message is None:
-            return
+        """Update the progress message with throttling and serialization."""
+        async with self._lock:
+            if self.message is None:
+                return
 
-        if current < self.last_current:
-            return
+            if current < self.last_current:
+                return
 
-        self.last_current = current
+            self.last_current = current
 
-        now = time.monotonic()
-        if current < total and now - self.last_update_at < self.update_interval:
-            return
+            now = time.monotonic()
 
-        await self.message.edit(
-            self._format(current, total, now),
-            parse_mode='html',
-        )
+            if current < total and now < self._next_update_at:
+                return
+
+            text = self._format(current, total, now)
+
+            if text == self._last_text:
+                self._record_update_time(now)
+                return
+
+            try:
+                await self.message.edit(
+                    text,
+                    parse_mode="html",
+                )
+            except MessageNotModifiedError:
+                # Telegram already has this exact message.
+                pass
+            except FloodWaitError as error:
+                # Respect Telegram's rate limit without polluting the
+                # terminal with expected progress-update errors.
+                self._next_update_at = (
+                    time.monotonic()
+                    + max(float(error.seconds), self.update_interval)
+                )
+                return
+
+            self._last_text = text
+            self._record_update_time(now)
+
+    def _record_update_time(self, now: float):
         self.last_update_at = now
+        self._next_update_at = now + self.update_interval
 
     async def finish(self):
         """Remove the progress message after a successful upload."""
-        if self.message is None:
-            return
+        async with self._lock:
+            if self.message is None:
+                return
 
-        await self.message.delete()
-        self.message = None
+            message = self.message
+            self.message = None
+
+            await message.delete()
 
     async def fail(self, error):
         """Leave a useful failure message in the chat."""
-        if self.message is None:
-            return
+        async with self._lock:
+            if self.message is None:
+                return
 
-        text = (
-            "❌ <b>Upload failed</b>\n\n"
-            f"<code>{self.file_name}</code>\n"
-            f"{error}"
-        )
-        await self.message.edit(text, parse_mode='html')
+            text = (
+                "❌ <b>Upload failed</b>\n\n"
+                f"<code>{html.escape(self.file_name)}</code>\n"
+                f"{html.escape(str(error))}"
+            )
+
+            try:
+                await self.message.edit(
+                    text,
+                    parse_mode="html",
+                )
+            except MessageNotModifiedError:
+                pass
+            except FloodWaitError:
+                pass
+
+            self._last_text = text
 
     def _format(
         self,
@@ -107,7 +169,7 @@ class TelegramProgressReporter:
 
         return (
             "📤 <b>Uploading</b>\n\n"
-            f"<code>{self.file_name}</code>\n"
+            f"<code>{html.escape(self.file_name)}</code>\n"
             f"{self._progress_bar(percentage)} {percentage:.0f}%\n"
             f"{self._format_bytes(current)} / {self._format_bytes(total)}\n"
             f"{self._format_speed(speed)}"
@@ -135,7 +197,9 @@ class TelegramProgressReporter:
 
     @staticmethod
     def _format_speed(value: float) -> str:
-        return f"{TelegramProgressReporter._format_bytes(value)}/s"
+        return (
+            f"{TelegramProgressReporter._format_bytes(value)}/s"
+        )
 
     @staticmethod
     def _format_duration(seconds: Optional[float]) -> str:
