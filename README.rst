@@ -63,7 +63,7 @@ The modernization work includes:
 * Updates to ``prompt-toolkit`` integration.
 * Fixes for Windows-specific test and runtime issues.
 * Improved terminal upload progress display.
-* Optional in-chat Telegram upload progress reporting.
+* Built-in in-chat Telegram upload progress reporting.
 * Improved Telegram client shutdown and cleanup.
 
 The modernized code has been tested on Windows and Android/Termux with Python 3.14, including successful real
