@@ -1,6 +1,9 @@
+
 import sys
 import unittest
 from unittest.mock import patch
+
+from prompt_toolkit.output import DummyOutput
 
 from telegram_upload.cli import show_checkboxlist, show_radiolist
 from telegram_upload.utils import async_to_sync
@@ -15,7 +18,11 @@ class TestShowCheckboxList(unittest.TestCase):
             for item in iterator:
                 yield item
 
-        async_to_sync(show_checkboxlist(aiterator()))
+        with patch(
+            'prompt_toolkit.output.defaults.create_output',
+            return_value=DummyOutput(),
+        ):
+            async_to_sync(show_checkboxlist(aiterator()))
 
     @patch('click.echo')
     def test_empty(self, m):
@@ -36,7 +43,11 @@ class TestShowRadioList(unittest.TestCase):
             for item in iterator:
                 yield item
 
-        async_to_sync(show_radiolist(aiterator()))
+        with patch(
+            'prompt_toolkit.output.defaults.create_output',
+            return_value=DummyOutput(),
+        ):
+            async_to_sync(show_radiolist(aiterator()))
 
     @patch('click.echo')
     def test_empty(self, m):
